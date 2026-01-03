@@ -62,3 +62,23 @@ export interface AdvisorRecommendation {
   priority: 'high' | 'medium' | 'low';
 }
 
+export interface FinancialProduct {
+  id: string;
+  name: string;
+  riskLevel: '低' | '中低' | '中' | '中高' | '高';
+  expectedReturn: number; // 年化收益率
+  minInvestment: number;
+  duration: number; // 月
+  productType: string;
+  suitableRiskLevel: string;
+  description: string;
+}
+
+export type RiskTolerance = '保守型' | '稳健型' | '平衡型' | '积极型' | '激进型';
+
+export interface LLMConfig {
+  url: string;
+  apiKey: string;
+  model: string;
+}
+

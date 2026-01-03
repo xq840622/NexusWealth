@@ -1,24 +1,13 @@
 'use client';
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
 import { CategorizedTransaction } from '@/types';
-import { Edit2, CheckCircle2, XCircle } from 'lucide-react';
-import { useState } from 'react';
 
 interface LedgerViewProps {
   transactions: CategorizedTransaction[];
-  onAdjust?: (id: string) => void;
 }
 
-export function LedgerView({ transactions, onAdjust }: LedgerViewProps) {
-  const [adjustedIds, setAdjustedIds] = useState<Set<string>>(new Set());
-
-  const handleAdjust = (id: string) => {
-    setAdjustedIds(new Set([...adjustedIds, id]));
-    onAdjust?.(id);
-  };
-
+export function LedgerView({ transactions }: LedgerViewProps) {
   const getSentimentColor = (sentiment?: string) => {
     switch (sentiment) {
       case 'positive':
@@ -34,7 +23,7 @@ export function LedgerView({ transactions, onAdjust }: LedgerViewProps) {
     <Card>
       <CardHeader>
         <CardTitle>交易账本</CardTitle>
-        <CardDescription>AI 分类的交易记录，支持手动调整</CardDescription>
+        <CardDescription>AI 分类的交易记录</CardDescription>
       </CardHeader>
       <CardContent>
         <div className="space-y-2 max-h-[600px] overflow-y-auto">
@@ -76,22 +65,6 @@ export function LedgerView({ transactions, onAdjust }: LedgerViewProps) {
                     currency: 'CNY',
                   })}
                 </p>
-                {adjustedIds.has(tx.id) ? (
-                  <div className="flex items-center gap-1 text-green-400">
-                    <CheckCircle2 className="h-4 w-4" />
-                    <span className="text-xs">已调整</span>
-                  </div>
-                ) : (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => handleAdjust(tx.id)}
-                    className="h-8"
-                  >
-                    <Edit2 className="h-4 w-4 mr-1" />
-                    调整
-                  </Button>
-                )}
               </div>
             </div>
           ))}

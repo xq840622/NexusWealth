@@ -5,14 +5,22 @@ import { OverviewCard } from '@/components/dashboard/overview-card';
 import { ExpensePieChart } from '@/components/dashboard/expense-pie-chart';
 import { MonthlyBarChart } from '@/components/dashboard/monthly-bar-chart';
 import { LedgerView } from '@/components/dashboard/ledger-view';
+import { MonthSelector } from '@/components/dashboard/month-selector';
 import { AIAdvisor } from '@/components/advisor/ai-advisor';
+import { LLMConfigPanel } from '@/components/settings/llm-config';
+import { ProductRecommendations } from '@/components/products/product-recommendations';
 import {
   Transaction,
   CategorizedTransaction,
   MonthlySummary,
   ExpenseComposition,
   FinancialProfile,
+  RiskTolerance,
+  FinancialProduct,
+  LLMConfig,
 } from '@/types';
+import { calculateRiskTolerance, getRiskToleranceDescription } from '@/lib/risk-assessment';
+import { parseProductsCSV, recommendProducts } from '@/lib/product-recommender';
 import { applyAccrualEngine, calculateMonthlySummary } from '@/lib/accrual-engine';
 import { categorizeTransactions } from '@/lib/ai-categorization';
 import {
@@ -27,6 +35,10 @@ export default function Home() {
   const [monthlySummary, setMonthlySummary] = useState<MonthlySummary[]>([]);
   const [expenseComposition, setExpenseComposition] = useState<ExpenseComposition[]>([]);
   const [profile, setProfile] = useState<FinancialProfile | null>(null);
+  const [riskTolerance, setRiskTolerance] = useState<RiskTolerance | null>(null);
+  const [recommendedProducts, setRecommendedProducts] = useState<FinancialProduct[]>([]);
+  const [llmConfig, setLlmConfig] = useState<LLMConfig | null>(null);
+  const [selectedMonth, setSelectedMonth] = useState<string>('');
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -48,6 +60,11 @@ export default function Home() {
         // Calculate monthly summary
         const summary = calculateMonthlySummary(rawTransactions, adjusted);
         setMonthlySummary(summary);
+        
+        // Set default selected month to latest
+        if (summary.length > 0) {
+          setSelectedMonth(summary[summary.length - 1].month);
+        }
 
         // Calculate expense composition
         const composition = calculateExpenseComposition(adjustedTransactions);
@@ -56,6 +73,15 @@ export default function Home() {
         // Calculate financial profile (assuming 150,000 CNY total savings)
         const financialProfile = calculateFinancialProfile(summary, 150000);
         setProfile(financialProfile);
+        
+        // Calculate risk tolerance
+        const risk = calculateRiskTolerance(financialProfile);
+        setRiskTolerance(risk);
+        
+        // Load and recommend products
+        const allProducts = await parseProductsCSV();
+        const recommended = recommendProducts(allProducts, risk, financialProfile.totalSavings);
+        setRecommendedProducts(recommended);
       } catch (error) {
         console.error('Error loading data:', error);
       } finally {
@@ -77,7 +103,18 @@ export default function Home() {
     );
   }
 
-  const latestMonth = monthlySummary[monthlySummary.length - 1] || monthlySummary[0];
+  // Get available months
+  const availableMonths = monthlySummary.map(m => m.month).sort();
+  const selectedMonthData = monthlySummary.find(m => m.month === selectedMonth) || monthlySummary[monthlySummary.length - 1] || monthlySummary[0];
+  
+  // Filter transactions by selected month
+  const filteredTransactions = selectedMonth 
+    ? transactions.filter(tx => tx.date.startsWith(selectedMonth))
+    : transactions;
+  
+  // Calculate expense composition for selected month
+  const monthlyExpenseComposition = calculateExpenseComposition(filteredTransactions);
+  
   const recommendations = profile ? generateRecommendations(profile) : [];
 
   return (
@@ -91,17 +128,26 @@ export default function Home() {
           </p>
         </div>
 
+        {/* Month Selector */}
+        {availableMonths.length > 0 && (
+          <MonthSelector
+            selectedMonth={selectedMonth}
+            availableMonths={availableMonths}
+            onMonthChange={setSelectedMonth}
+          />
+        )}
+
         {/* Main Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Left Column - Main Dashboard */}
           <div className="lg:col-span-2 space-y-6">
             {/* Overview Card */}
-            {latestMonth && <OverviewCard latestMonth={latestMonth} />}
+            {selectedMonthData && <OverviewCard latestMonth={selectedMonthData} />}
 
             {/* Charts Row */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {expenseComposition.length > 0 && (
-                <ExpensePieChart data={expenseComposition} />
+              {monthlyExpenseComposition.length > 0 && (
+                <ExpensePieChart data={monthlyExpenseComposition} />
               )}
               {monthlySummary.length > 0 && (
                 <MonthlyBarChart data={monthlySummary} />
@@ -109,17 +155,49 @@ export default function Home() {
             </div>
 
             {/* Ledger View */}
-            <LedgerView
-              transactions={transactions}
-              onAdjust={(id) => {
-                console.log('Adjust transaction:', id);
-              }}
-            />
+            <LedgerView transactions={filteredTransactions} />
           </div>
 
           {/* Right Column - AI Advisor & Recommendations */}
           <div className="space-y-6">
-            {profile && <AIAdvisor profile={profile} />}
+            {/* LLM Config */}
+            <LLMConfigPanel onConfigChange={setLlmConfig} />
+            
+            {profile && (
+              <AIAdvisor 
+                profile={profile} 
+                riskTolerance={riskTolerance || undefined}
+                llmConfig={llmConfig}
+              />
+            )}
+            
+            {/* Risk Tolerance */}
+            {riskTolerance && profile && (
+              <div className="bg-card border rounded-lg p-6 space-y-4">
+                <h3 className="text-lg font-semibold flex items-center gap-2">
+                  <Wallet className="h-5 w-5" />
+                  风险承受能力评估
+                </h3>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">风险等级：</span>
+                    <span className="text-lg font-semibold text-primary">{riskTolerance}</span>
+                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    {getRiskToleranceDescription(riskTolerance)}
+                  </p>
+                </div>
+              </div>
+            )}
+            
+            {/* Product Recommendations */}
+            {riskTolerance && recommendedProducts.length > 0 && profile && (
+              <ProductRecommendations
+                products={recommendedProducts}
+                riskTolerance={riskTolerance}
+                availableCapital={profile.totalSavings}
+              />
+            )}
 
             {/* Recommendations Card */}
             {recommendations.length > 0 && (

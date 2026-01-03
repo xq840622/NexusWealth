@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
+import { LLMConfig } from '@/types';
 
 const advisorSchema = z.object({
   monthlyExpense: z.number(),
   totalSavings: z.number(),
   riskAppetite: z.number(),
+  riskTolerance: z.string().optional(),
   savingsTemplate: z.object({
     needs: z.number(),
     wants: z.number(),
@@ -14,9 +16,148 @@ const advisorSchema = z.object({
     category: z.string(),
     amount: z.number(),
   })),
+  messages: z.array(z.object({
+    role: z.enum(['user', 'assistant', 'system']),
+    content: z.string(),
+  })).optional(),
+  llmConfig: z.object({
+    url: z.string(),
+    apiKey: z.string(),
+    model: z.string(),
+  }).optional(),
 });
 
-// Mock AI advisor - In production, replace with actual Vercel AI SDK
+/**
+ * 生成系统提示词
+ */
+function generateSystemPrompt(profile: z.infer<typeof advisorSchema>): string {
+  const { monthlyExpense, totalSavings, riskAppetite, riskTolerance, savingsTemplate, recentTransactions } = profile;
+  
+  return `你是一位资深的理财规划师，拥有20年以上的金融行业经验，擅长为个人和家庭提供专业的财务规划建议。
+
+## 客户财务概况
+
+**基础信息：**
+- 月均支出：${monthlyExpense.toLocaleString('zh-CN', { style: 'currency', currency: 'CNY' })}
+- 总储蓄：${totalSavings.toLocaleString('zh-CN', { style: 'currency', currency: 'CNY' })}
+- 应急基金覆盖：${riskAppetite.toFixed(1)} 个月
+- 风险承受能力：${riskTolerance || '未评估'}
+
+**支出结构（50/30/20 规则）：**
+- 必需支出：${savingsTemplate.needs.toFixed(1)}%（建议 50%）
+- 想要支出：${savingsTemplate.wants.toFixed(1)}%（建议 30%）
+- 储蓄率：${savingsTemplate.savings.toFixed(1)}%（建议 20%）
+
+**近期交易类别：**
+${recentTransactions.slice(0, 10).map(tx => `- ${tx.category}: ${tx.amount.toLocaleString('zh-CN', { style: 'currency', currency: 'CNY' })}`).join('\n')}
+
+## 回答要求
+
+- 使用专业但易懂的语言
+- 提供具体、可执行的建议
+- 考虑客户的实际情况和风险承受能力
+- 给出量化的目标和时间表
+- 如果涉及投资建议，请说明风险和收益预期
+- 回答要结构化，使用清晰的段落和要点`;
+}
+
+/**
+ * 调用 LLM API（支持对话历史）
+ */
+async function callLLM(
+  messages: Array<{ role: 'user' | 'assistant' | 'system'; content: string }>,
+  config: LLMConfig
+): Promise<string> {
+  try {
+    // 判断 API 类型（OpenAI 或 Anthropic）
+    const isOpenAI = config.url.includes('openai.com');
+    const isAnthropic = config.url.includes('anthropic.com') || config.url.includes('claude');
+    
+    if (isOpenAI) {
+      const response = await fetch(config.url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${config.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: config.model,
+          messages: messages,
+          temperature: 0.7,
+          max_tokens: 2000,
+        }),
+      });
+      
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(`OpenAI API error: ${response.statusText} - ${JSON.stringify(errorData)}`);
+      }
+      
+      const data = await response.json();
+      return data.choices[0]?.message?.content || '无法生成回复';
+    } else if (isAnthropic) {
+      // Anthropic API 需要转换消息格式
+      const anthropicMessages = messages
+        .filter(m => m.role !== 'system')
+        .map(m => ({
+          role: m.role === 'assistant' ? 'assistant' : 'user',
+          content: m.content,
+        }));
+      
+      const systemMessage = messages.find(m => m.role === 'system')?.content;
+      
+      const response = await fetch(config.url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': config.apiKey,
+          'anthropic-version': '2023-06-01',
+        },
+        body: JSON.stringify({
+          model: config.model,
+          messages: anthropicMessages,
+          system: systemMessage,
+          max_tokens: 2000,
+        }),
+      });
+      
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(`Anthropic API error: ${response.statusText} - ${JSON.stringify(errorData)}`);
+      }
+      
+      const data = await response.json();
+      return data.content[0]?.text || '无法生成回复';
+    } else {
+      // 通用 API 格式（兼容其他服务）
+      const response = await fetch(config.url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${config.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: config.model,
+          messages: messages,
+          max_tokens: 2000,
+        }),
+      });
+      
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(`API error: ${response.statusText} - ${JSON.stringify(errorData)}`);
+      }
+      
+      const data = await response.json();
+      return data.text || data.content || data.response || '无法生成回复';
+    }
+  } catch (error) {
+    console.error('LLM API call error:', error);
+    throw error;
+  }
+}
+
+// Mock AI advisor - 当没有 LLM 配置时使用
 function generateAdvice(profile: z.infer<typeof advisorSchema>): string {
   const advice: string[] = [];
 
@@ -72,20 +213,52 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const profile = advisorSchema.parse(body);
 
-    // In production, use Vercel AI SDK here:
-    // const { text } = await generateText({
-    //   model: openai('gpt-4o-mini'),
-    //   prompt: `...`,
-    // });
+    // 如果有 LLM 配置，使用 LLM
+    if (profile.llmConfig && profile.llmConfig.url && profile.llmConfig.apiKey && profile.llmConfig.model) {
+      try {
+        // 构建消息列表
+        const systemPrompt = generateSystemPrompt(profile);
+        const messages: Array<{ role: 'user' | 'assistant' | 'system'; content: string }> = [
+          { role: 'system', content: systemPrompt },
+        ];
+        
+        // 如果有历史消息，添加进去（跳过系统消息）
+        if (profile.messages && profile.messages.length > 0) {
+          profile.messages.forEach(msg => {
+            if (msg.role !== 'system') {
+              messages.push(msg);
+            }
+          });
+        } else {
+          // 首次对话，添加欢迎消息
+          messages.push({
+            role: 'user',
+            content: '您好，我想了解我的财务状况，请给我一些建议。',
+          });
+        }
+        
+        const response = await callLLM(messages, profile.llmConfig);
+        return NextResponse.json({ advice: response });
+      } catch (llmError: any) {
+        console.error('LLM call failed:', llmError);
+        return NextResponse.json({ 
+          advice: `抱歉，LLM 调用失败：${llmError.message || '未知错误'}。请检查您的 LLM 配置是否正确。`,
+          error: true,
+        });
+      }
+    }
 
-    const advice = generateAdvice(profile);
-
-    return NextResponse.json({ advice });
-  } catch (error) {
+    // 如果没有 LLM 配置，返回提示
+    return NextResponse.json({
+      advice: '请先配置 LLM 服务（API URL、API Key 和 Model）才能使用 AI 顾问功能。',
+      error: true,
+    });
+  } catch (error: any) {
     console.error('Advisor API error:', error);
     return NextResponse.json({
-      advice: '根据您的财务概况，建议建立覆盖 6 个月支出的应急基金，如果您有多余的储蓄，考虑投资于多元化指数基金。',
-    });
+      advice: `请求处理失败：${error.message || '未知错误'}`,
+      error: true,
+    }, { status: 500 });
   }
 }
 

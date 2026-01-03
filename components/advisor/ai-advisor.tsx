@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Send, Bot, User } from 'lucide-react';
-import { FinancialProfile } from '@/types';
+import { FinancialProfile, LLMConfig, RiskTolerance } from '@/types';
 
 interface Message {
   role: 'user' | 'assistant';
@@ -13,9 +13,11 @@ interface Message {
 
 interface AIAdvisorProps {
   profile: FinancialProfile;
+  riskTolerance?: RiskTolerance;
+  llmConfig?: LLMConfig | null;
 }
 
-export function AIAdvisor({ profile }: AIAdvisorProps) {
+export function AIAdvisor({ profile, riskTolerance, llmConfig }: AIAdvisorProps) {
   const [messages, setMessages] = useState<Message[]>([
     {
       role: 'assistant',
@@ -26,10 +28,11 @@ export function AIAdvisor({ profile }: AIAdvisorProps) {
   const [isLoading, setIsLoading] = useState(false);
 
   const handleSend = async () => {
-    if (!input.trim() || isLoading) return;
+    if (!input.trim() || isLoading || !llmConfig) return;
 
     const userMessage: Message = { role: 'user', content: input };
-    setMessages((prev) => [...prev, userMessage]);
+    const newMessages = [...messages, userMessage];
+    setMessages(newMessages);
     setInput('');
     setIsLoading(true);
 
@@ -41,8 +44,11 @@ export function AIAdvisor({ profile }: AIAdvisorProps) {
           monthlyExpense: profile.monthlyExpense,
           totalSavings: profile.totalSavings,
           riskAppetite: profile.riskAppetite,
+          riskTolerance: riskTolerance,
           savingsTemplate: profile.savingsTemplate,
           recentTransactions: [],
+          messages: newMessages.map(m => ({ role: m.role, content: m.content })),
+          llmConfig: llmConfig,
         }),
       });
 
@@ -70,7 +76,9 @@ export function AIAdvisor({ profile }: AIAdvisorProps) {
           <Bot className="h-5 w-5" />
           AI 财务顾问
         </CardTitle>
-        <CardDescription>获取个性化财务建议</CardDescription>
+        <CardDescription>
+          {llmConfig ? '已连接 LLM，获取专业财务建议' : '配置 LLM 后可使用 AI 顾问功能'}
+        </CardDescription>
       </CardHeader>
       <CardContent className="flex-1 flex flex-col">
         <div className="flex-1 space-y-4 mb-4 overflow-y-auto max-h-[400px]">
@@ -122,7 +130,7 @@ export function AIAdvisor({ profile }: AIAdvisorProps) {
             placeholder="询问您的财务状况..."
             className="flex-1 px-3 py-2 rounded-md border bg-background text-foreground"
           />
-          <Button onClick={handleSend} disabled={isLoading || !input.trim()}>
+          <Button onClick={handleSend} disabled={isLoading || !input.trim() || !llmConfig}>
             <Send className="h-4 w-4" />
           </Button>
         </div>
