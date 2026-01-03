@@ -83,3 +83,4 @@ The app comes with mock transaction data including:
 
 Enjoy exploring NexusWealth AI! 🚀
 
+
