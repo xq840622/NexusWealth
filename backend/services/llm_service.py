@@ -43,6 +43,12 @@ class LLMService:
         if not model:
             raise ValueError("LLM Model 未配置")
         
+        print(f"url: {url}")
+        print(f"api_key: {api_key}")
+        print(f"model: {model}")
+        print(f"messages: {messages}")
+        print(f"system_prompt: {system_prompt}")
+        
         # 调用LLM API
         try:
             response = await self._call_llm_api(url, api_key, model, messages)
@@ -142,7 +148,9 @@ class LLMService:
                 'model': model,
                 'messages': messages,
                 'temperature': 0.7,
-                'max_tokens': 2000,
+                'max_tokens': 400,
+                "stream": False,
+                "enable_thinking": False
             }
         elif is_anthropic:
             headers['x-api-key'] = api_key
@@ -154,14 +162,18 @@ class LLMService:
                 'model': model,
                 'messages': user_messages,
                 'system': system_msg,
-                'max_tokens': 2000,
+                'max_tokens': 600,
+                "stream": True,
+                "enable_thinking": False,
             }
         else:
             headers['Authorization'] = f'Bearer {api_key}'
             body = {
                 'model': model,
                 'messages': messages,
-                'max_tokens': 2000,
+                'max_tokens': 600,
+                "stream": True,
+                "enable_thinking": False,
             }
         
         async with httpx.AsyncClient(timeout=180.0) as client:
@@ -242,4 +254,5 @@ class LLMService:
                     raise
                 # 其他解析错误
                 raise Exception(f"解析 API 响应时出错：{str(e)}")
+
 
