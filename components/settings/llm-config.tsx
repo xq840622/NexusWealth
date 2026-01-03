@@ -67,11 +67,11 @@ export function LLMConfigPanel({ onConfigChange }: LLMConfigProps) {
             type="text"
             value={config.url}
             onChange={(e) => setConfig({ ...config, url: e.target.value })}
-            placeholder="https://api.openai.com/v1/chat/completions"
+            placeholder="https://api.deepseek.com/v1/chat/completions"
             className="w-full px-3 py-2 rounded-md border bg-background text-foreground"
           />
           <p className="text-xs text-muted-foreground">
-            支持 OpenAI、Anthropic 或其他兼容的 API
+            支持 OpenAI、DeepSeek、Anthropic 等。DeepSeek 示例：https://api.deepseek.com/v1/chat/completions
           </p>
         </div>
 
@@ -92,9 +92,12 @@ export function LLMConfigPanel({ onConfigChange }: LLMConfigProps) {
             type="text"
             value={config.model}
             onChange={(e) => setConfig({ ...config, model: e.target.value })}
-            placeholder="gpt-4o-mini / claude-3-haiku / ..."
+            placeholder="deepseek-chat / gpt-4o-mini / claude-3-haiku"
             className="w-full px-3 py-2 rounded-md border bg-background text-foreground"
           />
+          <p className="text-xs text-muted-foreground">
+            DeepSeek 使用：deepseek-chat 或 deepseek-reasoner
+          </p>
         </div>
 
         <div className="flex items-center gap-2">

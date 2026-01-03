@@ -28,6 +28,7 @@ import {
   calculateFinancialProfile,
   generateRecommendations,
 } from '@/lib/financial-analysis';
+import { calculateFinancialInsights } from '@/lib/financial-insights';
 import { TrendingUp, Wallet, PieChart as PieChartIcon } from 'lucide-react';
 
 export default function Home() {
@@ -70,8 +71,8 @@ export default function Home() {
         const composition = calculateExpenseComposition(adjustedTransactions);
         setExpenseComposition(composition);
 
-        // Calculate financial profile (assuming 150,000 CNY total savings)
-        const financialProfile = calculateFinancialProfile(summary, 150000);
+        // Calculate financial profile (from actual data)
+        const financialProfile = calculateFinancialProfile(summary, adjustedTransactions);
         setProfile(financialProfile);
         
         // Calculate risk tolerance
@@ -115,7 +116,7 @@ export default function Home() {
   // Calculate expense composition for selected month
   const monthlyExpenseComposition = calculateExpenseComposition(filteredTransactions);
   
-  const recommendations = profile ? generateRecommendations(profile) : [];
+  const recommendations = profile && monthlySummary.length > 0 ? generateRecommendations(profile, monthlySummary) : [];
 
   return (
     <div className="min-h-screen bg-background p-4 md:p-8">
@@ -154,23 +155,6 @@ export default function Home() {
               )}
             </div>
 
-            {/* Ledger View */}
-            <LedgerView transactions={filteredTransactions} />
-          </div>
-
-          {/* Right Column - AI Advisor & Recommendations */}
-          <div className="space-y-6">
-            {/* LLM Config */}
-            <LLMConfigPanel onConfigChange={setLlmConfig} />
-            
-            {profile && (
-              <AIAdvisor 
-                profile={profile} 
-                riskTolerance={riskTolerance || undefined}
-                llmConfig={llmConfig}
-              />
-            )}
-            
             {/* Risk Tolerance */}
             {riskTolerance && profile && (
               <div className="bg-card border rounded-lg p-6 space-y-4">
@@ -238,55 +222,103 @@ export default function Home() {
               </div>
             )}
 
-            {/* Financial Profile Summary */}
-            {profile && (
-              <div className="bg-card border rounded-lg p-6 space-y-4">
-                <h3 className="text-lg font-semibold flex items-center gap-2">
-                  <Wallet className="h-5 w-5" />
-                  财务概况
-                </h3>
-                <div className="space-y-2 text-sm">
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">月均支出:</span>
-                    <span className="font-medium">
-                      {profile.monthlyExpense.toLocaleString('zh-CN', {
-                        style: 'currency',
-                        currency: 'CNY',
-                      })}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">总储蓄:</span>
-                    <span className="font-medium">
-                      {profile.totalSavings.toLocaleString('zh-CN', {
-                        style: 'currency',
-                        currency: 'CNY',
-                      })}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">风险承受能力:</span>
-                    <span className="font-medium">
-                      {profile.riskAppetite.toFixed(1)} 个月
-                    </span>
-                  </div>
-                  <div className="pt-2 border-t space-y-1">
-                    <p className="text-xs text-muted-foreground mb-2">50/30/20 规则:</p>
-                    <div className="flex justify-between text-xs">
-                      <span>必需支出:</span>
-                      <span>{profile.savingsTemplate.needs.toFixed(1)}%</span>
+            {/* Financial Insights */}
+            {profile && transactions.length > 0 && monthlySummary.length > 0 && (() => {
+              const insights = calculateFinancialInsights(monthlySummary, transactions);
+              return (
+                <div className="bg-card border rounded-lg p-6 space-y-4">
+                  <h3 className="text-lg font-semibold flex items-center gap-2">
+                    <Wallet className="h-5 w-5" />
+                    财务洞察
+                  </h3>
+                  <div className="space-y-3 text-sm">
+                    <div className="grid grid-cols-2 gap-4">
+                      <div>
+                        <p className="text-muted-foreground text-xs">月均收入</p>
+                        <p className="font-semibold text-green-400">
+                          {insights.avgMonthlyIncome.toLocaleString('zh-CN', {
+                            style: 'currency',
+                            currency: 'CNY',
+                          })}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-muted-foreground text-xs">月均支出</p>
+                        <p className="font-semibold text-red-400">
+                          {insights.avgMonthlyExpense.toLocaleString('zh-CN', {
+                            style: 'currency',
+                            currency: 'CNY',
+                          })}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-muted-foreground text-xs">月均储蓄</p>
+                        <p className={`font-semibold ${insights.avgMonthlySavings >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                          {insights.avgMonthlySavings.toLocaleString('zh-CN', {
+                            style: 'currency',
+                            currency: 'CNY',
+                          })}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-muted-foreground text-xs">储蓄率</p>
+                        <p className={`font-semibold ${insights.savingsRate >= 20 ? 'text-green-400' : insights.savingsRate >= 10 ? 'text-yellow-400' : 'text-red-400'}`}>
+                          {insights.savingsRate.toFixed(1)}%
+                        </p>
+                      </div>
                     </div>
-                    <div className="flex justify-between text-xs">
-                      <span>想要支出:</span>
-                      <span>{profile.savingsTemplate.wants.toFixed(1)}%</span>
-                    </div>
-                    <div className="flex justify-between text-xs">
-                      <span>储蓄:</span>
-                      <span>{profile.savingsTemplate.savings.toFixed(1)}%</span>
+                    
+                    <div className="pt-2 border-t space-y-2">
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">应急基金覆盖:</span>
+                        <span className="font-medium">
+                          {insights.riskAppetite.toFixed(1)} 个月
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">最大支出类别:</span>
+                        <span className="font-medium">
+                          {insights.topExpenseCategory.category} ({insights.topExpenseCategory.percentage.toFixed(1)}%)
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">收入稳定性:</span>
+                        <span className="font-medium">
+                          {insights.incomeStability.toFixed(1)}%
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">支出趋势:</span>
+                        <span className={`font-medium ${
+                          insights.expenseTrend === 'increasing' ? 'text-red-400' :
+                          insights.expenseTrend === 'decreasing' ? 'text-green-400' :
+                          'text-muted-foreground'
+                        }`}>
+                          {insights.expenseTrend === 'increasing' ? '上升' :
+                           insights.expenseTrend === 'decreasing' ? '下降' : '稳定'}
+                        </span>
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
+              );
+            })()}
+
+            {/* Ledger View */}
+            <LedgerView transactions={filteredTransactions} />
+          </div>
+
+          {/* Right Column - AI Advisor & LLM Config */}
+          <div className="space-y-6">
+            {/* LLM Config */}
+            <LLMConfigPanel onConfigChange={setLlmConfig} />
+            
+            {profile && (
+              <AIAdvisor 
+                profile={profile} 
+                riskTolerance={riskTolerance || undefined}
+                llmConfig={llmConfig}
+              />
             )}
           </div>
         </div>

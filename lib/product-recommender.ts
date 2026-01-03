@@ -99,30 +99,58 @@ export function recommendProducts(
   riskTolerance: RiskTolerance,
   availableCapital: number
 ): FinancialProduct[] {
-  // 风险等级映射
+  // 风险等级映射 - 优先推荐匹配等级的产品
   const riskMapping: Record<RiskTolerance, string[]> = {
     '保守型': ['保守型'],
-    '稳健型': ['保守型', '稳健型'],
-    '平衡型': ['保守型', '稳健型', '平衡型'],
-    '积极型': ['保守型', '稳健型', '平衡型', '积极型'],
-    '激进型': ['保守型', '稳健型', '平衡型', '积极型', '激进型'],
+    '稳健型': ['稳健型', '保守型'],
+    '平衡型': ['平衡型', '稳健型', '保守型'],
+    '积极型': ['积极型', '平衡型', '稳健型', '保守型'],
+    '激进型': ['激进型', '积极型', '平衡型', '稳健型', '保守型'],
   };
   
-  const suitableLevels = riskMapping[riskTolerance];
+  const priorityLevels = riskMapping[riskTolerance];
   
-  // 筛选适合的产品
-  let recommended = products.filter(product => 
-    suitableLevels.includes(product.suitableRiskLevel) &&
+  // 筛选适合的产品（按投资门槛）
+  const availableProducts = products.filter(product => 
     product.minInvestment <= availableCapital
   );
+  
+  // 优先推荐匹配风险等级的产品
+  const exactMatch = availableProducts.filter(p => 
+    p.suitableRiskLevel === riskTolerance
+  );
+  
+  // 如果精确匹配的产品不足5个，补充其他等级的产品
+  let recommended = [...exactMatch];
+  
+  if (recommended.length < 5) {
+    const additional = availableProducts
+      .filter(p => 
+        p.suitableRiskLevel !== riskTolerance && 
+        priorityLevels.includes(p.suitableRiskLevel) &&
+        !recommended.some(r => r.id === p.id)
+      )
+      .sort((a, b) => {
+        // 按优先级排序
+        const aPriority = priorityLevels.indexOf(a.suitableRiskLevel);
+        const bPriority = priorityLevels.indexOf(b.suitableRiskLevel);
+        if (aPriority !== bPriority) {
+          return aPriority - bPriority;
+        }
+        // 同优先级按收益率降序
+        return b.expectedReturn - a.expectedReturn;
+      });
+    
+    recommended = [...recommended, ...additional];
+  }
   
   // 按收益率排序（在风险等级内）
   recommended = recommended.sort((a, b) => {
     // 首先按适合风险等级匹配度排序
-    const aMatch = suitableLevels.indexOf(a.suitableRiskLevel);
-    const bMatch = suitableLevels.indexOf(b.suitableRiskLevel);
-    if (aMatch !== bMatch) {
-      return aMatch - bMatch;
+    const aPriority = priorityLevels.indexOf(a.suitableRiskLevel);
+    const bPriority = priorityLevels.indexOf(b.suitableRiskLevel);
+    if (aPriority !== bPriority) {
+      return aPriority - bPriority;
     }
     // 然后按收益率降序
     return b.expectedReturn - a.expectedReturn;

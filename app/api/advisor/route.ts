@@ -69,12 +69,24 @@ async function callLLM(
   config: LLMConfig
 ): Promise<string> {
   try {
-    // 判断 API 类型（OpenAI 或 Anthropic）
-    const isOpenAI = config.url.includes('openai.com');
+    // 判断 API 类型（OpenAI 兼容或 Anthropic）
+    // DeepSeek、OpenAI 等都使用 OpenAI 兼容格式
+    const isOpenAICompatible = 
+      config.url.includes('openai.com') || 
+      config.url.includes('deepseek.com') ||
+      config.url.includes('deepseek') ||
+      !config.url.includes('anthropic.com');
     const isAnthropic = config.url.includes('anthropic.com') || config.url.includes('claude');
     
-    if (isOpenAI) {
-      const response = await fetch(config.url, {
+    if (isOpenAICompatible) {
+      // 确保 URL 格式正确（DeepSeek 需要完整的端点路径）
+      let apiUrl = config.url;
+      if (apiUrl.includes('deepseek') && !apiUrl.includes('/chat/completions')) {
+        // 如果只提供了基础 URL，自动添加端点
+        apiUrl = apiUrl.replace(/\/$/, '') + '/chat/completions';
+      }
+      
+      const response = await fetch(apiUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -89,11 +101,27 @@ async function callLLM(
       });
       
       if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(`OpenAI API error: ${response.statusText} - ${JSON.stringify(errorData)}`);
+        let errorMessage = `HTTP ${response.status}: ${response.statusText}`;
+        try {
+          const errorData = await response.json();
+          if (errorData.error) {
+            errorMessage = `${errorMessage}\n错误详情: ${errorData.error.message || JSON.stringify(errorData.error)}`;
+          } else {
+            errorMessage = `${errorMessage}\n响应: ${JSON.stringify(errorData)}`;
+          }
+        } catch (e) {
+          const text = await response.text().catch(() => '');
+          if (text) {
+            errorMessage = `${errorMessage}\n响应内容: ${text.substring(0, 200)}`;
+          }
+        }
+        throw new Error(`API 调用失败: ${errorMessage}\n请求 URL: ${apiUrl}`);
       }
       
       const data = await response.json();
+      if (!data.choices || !data.choices[0]) {
+        throw new Error(`API 响应格式异常: ${JSON.stringify(data)}`);
+      }
       return data.choices[0]?.message?.content || '无法生成回复';
     } else if (isAnthropic) {
       // Anthropic API 需要转换消息格式
@@ -241,8 +269,9 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ advice: response });
       } catch (llmError: any) {
         console.error('LLM call failed:', llmError);
+        const errorMessage = llmError.message || '未知错误';
         return NextResponse.json({ 
-          advice: `抱歉，LLM 调用失败：${llmError.message || '未知错误'}。请检查您的 LLM 配置是否正确。`,
+          advice: `抱歉，LLM 调用失败。\n\n错误信息：${errorMessage}\n\n请检查：\n1. API URL 是否正确（DeepSeek 应为：https://api.deepseek.com/v1/chat/completions）\n2. API Key 是否有效\n3. Model 名称是否正确（如：deepseek-chat）`,
           error: true,
         });
       }

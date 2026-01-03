@@ -70,7 +70,7 @@ export function AIAdvisor({ profile, riskTolerance, llmConfig }: AIAdvisorProps)
   };
 
   return (
-    <Card className="h-full flex flex-col">
+    <Card className="flex flex-col">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Bot className="h-5 w-5" />
@@ -80,8 +80,8 @@ export function AIAdvisor({ profile, riskTolerance, llmConfig }: AIAdvisorProps)
           {llmConfig ? '已连接 LLM，获取专业财务建议' : '配置 LLM 后可使用 AI 顾问功能'}
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex-1 flex flex-col">
-        <div className="flex-1 space-y-4 mb-4 overflow-y-auto max-h-[400px]">
+      <CardContent className="flex flex-col">
+        <div className="space-y-4 mb-4 min-h-[200px] max-h-[600px] overflow-y-auto">
           {messages.map((msg, idx) => (
             <div
               key={idx}
